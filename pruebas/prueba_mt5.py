@@ -38,14 +38,17 @@ class FalsoMT5(types.ModuleType):
 
     def __init__(self, carpeta, max_barras):
         super().__init__("MetaTrader5")
-        self.datos = {"XAUUSDm": mercado(4000, 1, 120000), "USTEC.cash": mercado(25000, 2, 120000)}
+        self.datos = {"XAUUSDm": mercado(4000, 1, 120000), "USTEC.cash": mercado(25000, 2, 120000),
+                      "ORO": mercado(20, 3, 3000)}
         self.carpeta, self.max, self.oculta = carpeta, max_barras, 1
         self.cerrado = False
 
     def initialize(self): return True
     def shutdown(self): self.cerrado = True
     def last_error(self): return (1, "ok")
-    def symbols_get(self): return [types.SimpleNamespace(name=n) for n in ["EURUSDm", "XAUUSDm_i", *self.datos]]
+    def symbols_get(self):  # incluye una accion llamada ORO con muy poco historial
+        return [types.SimpleNamespace(name=n, currency_base="XAU" if "XAU" in n else "USD", currency_profit="USD")
+                for n in ["EURUSDm", "ORO", "XAUUSDm_i", *self.datos]]
     def symbol_select(self, s, v): return s in self.datos
     def symbol_info(self, s): return types.SimpleNamespace(point=0.01)
     def terminal_info(self): return types.SimpleNamespace(commondata_path=self.carpeta)
@@ -83,6 +86,30 @@ with tempfile.TemporaryDirectory() as tmp:
     velas = [int(re.search(r"vela=(\d+)", x["cristal_XAUUSDm_M15.txt"])[1]) for x in leidas]
     assert velas == sorted(set(velas)), velas
     assert velas[-1] == falso.datos["XAUUSDm"]["M15"]["time"].iloc[-2], "debe usar la ultima vela CERRADA"
+
+    # ORO debe ser el metal, no la accion; y el nombre exacto se respeta
+    sims = falso.symbols_get()
+    assert ind.candidatos("ORO", sims) == ["XAUUSDm", "XAUUSDm_i", "ORO"], ind.candidatos("ORO", sims)
+    assert ind.candidatos("XAUUSDm_i", sims)[0] == "XAUUSDm_i"
+
+    # Un simbolo sin historial avisa una vez y hace pausa, no entra en bucle
+    import contextlib
+    import io
+    vueltas, texto = [], io.StringIO()
+
+    def contar(seg):
+        if seg >= 3:
+            vueltas.append(1)
+            if len(vueltas) == 20:
+                raise KeyboardInterrupt
+
+    ind.time.sleep = contar
+    sims_todos, falso.symbols_get = falso.symbols_get, lambda: [s for s in sims if s.name == "ORO"]
+    sys.argv = ["x", "--mt5", "ORO", "--panel", str(panel.with_name("otro.html"))]
+    with contextlib.redirect_stdout(texto):
+        ind.main()
+    assert texto.getvalue().count("Solo hay") == 1, texto.getvalue()
+    falso.symbols_get = sims_todos
 
     # La prediccion rapida (pocas velas) debe coincidir con la que usa todo el historial
     a = types.SimpleNamespace(horizonte=4, ventana=32, epocas=2, semilla=1)

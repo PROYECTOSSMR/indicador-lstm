@@ -170,16 +170,51 @@ ALIAS = {
 INTERVALOS = {"1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400, "1d": 86400}
 
 
-def elegir_simbolo(pedido, nombres):
-    """Busca el nombre que usa el broker: XAUUSD, XAUUSDm, GOLD, USTEC, NAS100.cash..."""
-    for n in nombres:
-        if n.lower() == pedido.lower():
-            return n
-    for alias in ALIAS.get(pedido.upper(), [pedido]):
-        iguales = [n for n in nombres if n.upper().startswith(alias.upper())]
-        if iguales:
-            return min(iguales, key=len)
-    return None
+MINIMO = 3500  # velas necesarias para entrenar con holgura
+
+
+def candidatos(pedido, simbolos):
+    """Nombres posibles en el broker, del mejor al peor: XAUUSD, XAUUSDm, GOLD, USTEC, NAS100.cash..."""
+    orden = []
+
+    def sumar(filtro):
+        hallados = [s.name for s in simbolos if filtro(s)]
+        orden.extend(n for n in sorted(hallados, key=len) if n not in orden)
+
+    clave = pedido.upper()
+    alias = ALIAS.get(clave, [])
+    # Con ORO y NASDAQ mandan los alias: "ORO" tambien puede ser el ticker de una accion
+    for a in alias:
+        sumar(lambda s: s.name.upper().startswith(a))
+    for a in alias:
+        sumar(lambda s: a in s.name.upper())
+    if clave == "ORO":
+        oro = {s.name for s in simbolos if getattr(s, "currency_base", "") == "XAU"
+               and getattr(s, "currency_profit", "") == "USD"}
+        orden.sort(key=lambda n: n not in oro)
+    sumar(lambda s: s.name.upper() == clave)
+    if not alias:
+        sumar(lambda s: s.name.upper().startswith(clave))
+    return orden
+
+
+def elegir_simbolo(mt5, pedido, simbolos, marco):
+    """Primer candidato con historial suficiente. Devuelve (nombre, velas) o (None, 0)."""
+    mejor = (None, 0)
+    for nombre in candidatos(pedido, simbolos)[:8]:
+        if not mt5.symbol_select(nombre, True):
+            continue
+        n = 0
+        for intento in range(6):  # al principio MT5 entrega pocas velas mientras descarga
+            filas = mt5.copy_rates_from_pos(nombre, marco, 1, MINIMO)
+            n = max(n, 0 if filas is None else len(filas))
+            if n >= MINIMO:
+                return nombre, n
+            time.sleep(1)
+        print(f"  {nombre}: solo {n} velas de historial, pruebo otro nombre.")
+        if n > mejor[1]:
+            mejor = (nombre, n)
+    return mejor
 
 
 def leer_velas(mt5, simbolo, marco, cuantas, desde=1, bloque=20000):
@@ -210,7 +245,7 @@ def leer_velas(mt5, simbolo, marco, cuantas, desde=1, bloque=20000):
 def datos_mt5(mt5, simbolo, intervalo, cuantas, origen=None):
     """Devuelve (velas, origen del delta). El delta se estima con velas de 1 minuto."""
     seg = INTERVALOS[intervalo]
-    marco = getattr(mt5, "TIMEFRAME_" + intervalo[-1].upper() + intervalo[:-1])
+    marco = marco_mt5(mt5, intervalo)
     d = leer_velas(mt5, simbolo, marco, cuantas)
     df = d[["open", "high", "low", "close"]].astype(float)
     vol = d["real_volume"] if (d["real_volume"] > 0).all() else d["tick_volume"]
@@ -280,7 +315,7 @@ class Modelo:
         y = (futuro > df["close"]).to_numpy().astype(int)
         idx = np.flatnonzero(ventana_ok & futuro.notna() & (futuro != df["close"]))
         if len(idx) < 3000:
-            raise ValueError(f"Solo hay {len(idx)} velas utiles; se necesitan al menos 3000.")
+            raise ValueError(f"Solo hay {len(idx)} velas utiles de {len(df)} descargadas; se necesitan al menos 3000.")
 
         # 60% entrena, 10% frena la LSTM, 10% combina, 20% examen.
         # Se descartan H velas en cada corte para que las etiquetas no se filtren.
@@ -393,15 +428,19 @@ def modo_mt5(a):
     if not mt5.initialize():
         raise SystemExit(f"No pude conectar con MetaTrader 5. Abre el terminal e inicia sesion. {mt5.last_error()}")
     try:
-        nombres = [s.name for s in (mt5.symbols_get() or [])]
+        simbolos = mt5.symbols_get() or []
+        marco = marco_mt5(mt5, a.intervalo)
         mercados = []
         for pedido in a.mt5:
-            simbolo = elegir_simbolo(pedido, nombres)
-            if simbolo is None or not mt5.symbol_select(simbolo, True):
-                print(f"AVISO: tu broker no ofrece {pedido}. Mira el nombre exacto en Observacion del mercado.")
+            simbolo, n = elegir_simbolo(mt5, pedido, simbolos, marco)
+            if simbolo is None:
+                print(f"AVISO: no encontre {pedido}. Mira el nombre exacto en Observacion del mercado.")
                 continue
             print(f"{pedido} -> {simbolo}")
-            mercados.append({"pedido": pedido, "simbolo": simbolo, "ultima": None, "entrenado": 0.0,
+            if n < MINIMO:
+                print(f"AVISO: {simbolo} tiene poco historial ({n} velas). Abre su grafico en MT5, "
+                      "pulsa Inicio para descargar mas, o indica otro nombre con --mt5.")
+            mercados.append({"pedido": pedido, "simbolo": simbolo, "ultima": None, "entrenado": 0.0, "pausa": 0.0,
                              "modelo": None, "escena": None})
         if not mercados:
             raise SystemExit("Ningun simbolo disponible.")
@@ -413,13 +452,19 @@ def modo_mt5(a):
         mt5.shutdown()
 
 
+def marco_mt5(mt5, intervalo):
+    return getattr(mt5, "TIMEFRAME_" + intervalo[-1].upper() + intervalo[:-1])
+
+
 def ciclo_mt5(mt5, mercados, carpeta, a):
     seg = INTERVALOS[a.intervalo]
-    marco = getattr(mt5, "TIMEFRAME_" + a.intervalo[-1].upper() + a.intervalo[:-1])
+    marco = marco_mt5(mt5, a.intervalo)
     abierto = False
     while True:
         cambio = False
         for m in mercados:
+            if time.time() < m["pausa"]:
+                continue
             try:
                 cabeza = mt5.copy_rates_from_pos(m["simbolo"], marco, 1, 1)
                 if cabeza is None or not len(cabeza) or int(cabeza[0]["time"]) == m["ultima"]:
@@ -439,7 +484,8 @@ def ciclo_mt5(mt5, mercados, carpeta, a):
                 print(f"{df['time'].iloc[-1]:%d/%m %H:%M} {m['simbolo']:<12} SUBE {e['p']:.1%} | BAJA {1 - e['p']:.1%}"
                       f"{'' if e['ventaja'] else '   (sin ventaja demostrable)'}")
             except ValueError as err:
-                print(f"{m['simbolo']}: {err}")
+                m["pausa"] = time.time() + 300
+                print(f"{m['simbolo']}: {err} Reintento en 5 minutos.")
         if cambio:
             escribir_panel(a.panel, [m["escena"] for m in mercados if m["escena"]])
             if not abierto:
