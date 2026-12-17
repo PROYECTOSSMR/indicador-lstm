@@ -4,8 +4,8 @@
 //| Solo muestra informacion: no abre ni cierra operaciones.         |
 //+------------------------------------------------------------------+
 #property copyright "Indicador LSTM"
-#property version   "1.00"
-#property description "Tarjeta con la probabilidad de subida o bajada que calcula indicador_lstm.py."
+#property version   "2.00"
+#property description "Tarjeta con la senal que calcula indicador_lstm.py. Sirve en cualquier temporalidad."
 #property description "Uso educativo. No es asesoria financiera ni opera por ti."
 #property indicator_chart_window
 #property indicator_buffers 0
@@ -17,7 +17,6 @@ input ENUM_BASE_CORNER InpEsquina   = CORNER_RIGHT_UPPER; // Esquina del grafico
 input int              InpX         = 20;                 // Distancia horizontal (px)
 input int              InpY         = 40;                 // Distancia vertical (px)
 input bool             InpAlertas   = false;              // Avisar cuando haya senal
-input double           InpConfianza = 60.0;               // Confianza minima del aviso (%)
 
 #define ANCHO  330
 #define ALTO   216
@@ -28,12 +27,18 @@ struct Senal
   {
    bool              existe;
    long              vela;
-   double            prob;
+   ENUM_TIMEFRAMES   marco;
+   string            marcoTxt;
    int               horizonte;
-   double            acierto;
-   double            base;
+   int               senal;      // 1 sube, -1 baja, 0 sin senal
+   int               idea;       // lo que opina el modelo aunque no tenga ventaja
+   double            sube;
+   double            baja;
+   double            nada;
    bool              ventaja;
-   double            aciertoBanda;
+   double            resultado;
+   int               vivoN;
+   double            vivoGanadoras;
   };
 
 CCanvas g_lienzo;
@@ -89,7 +94,7 @@ int OnCalculate(const int rates_total, const int prev_calculated, const datetime
    return(rates_total);
   }
 //+------------------------------------------------------------------+
-//| Mismo nombre que escribe Python: cristal_XAUUSD_M15.txt          |
+//| Mismo nombre que escribe Python: cristal_XAUUSD.txt              |
 //+------------------------------------------------------------------+
 string NombreArchivo()
   {
@@ -101,24 +106,42 @@ string NombreArchivo()
       if(!ok)
          StringSetCharacter(s, i, '_');
      }
-   return("cristal_" + s + "_" + Marco() + ".txt");
+   return("cristal_" + s + ".txt");
   }
 //+------------------------------------------------------------------+
-string Marco()
+ENUM_TIMEFRAMES Marco(const string t)
   {
-   return(StringSubstr(EnumToString((ENUM_TIMEFRAMES)Period()), 7));
+   if(t == "M1")
+      return(PERIOD_M1);
+   if(t == "M5")
+      return(PERIOD_M5);
+   if(t == "M15")
+      return(PERIOD_M15);
+   if(t == "M30")
+      return(PERIOD_M30);
+   if(t == "H1")
+      return(PERIOD_H1);
+   if(t == "H4")
+      return(PERIOD_H4);
+   return(PERIOD_D1);
   }
 //+------------------------------------------------------------------+
 bool Leer(Senal &s)
   {
    s.existe = false;
    s.vela = 0;
-   s.prob = 0.5;
+   s.marco = PERIOD_H1;
+   s.marcoTxt = "";
    s.horizonte = 0;
-   s.acierto = 0;
-   s.base = 0;
+   s.senal = 0;
+   s.idea = 0;
+   s.sube = 0;
+   s.baja = 0;
+   s.nada = 1;
    s.ventaja = false;
-   s.aciertoBanda = -1;
+   s.resultado = 0;
+   s.vivoN = 0;
+   s.vivoGanadoras = 0;
    string archivo = NombreArchivo();
    if(!FileIsExist(archivo, FILE_COMMON))
       return(true);
@@ -134,24 +157,38 @@ bool Leer(Senal &s)
          continue;
       string k = StringSubstr(linea, 0, p);
       string v = StringSubstr(linea, p + 1);
+      StringTrimRight(v);
       campos++;
       if(k == "vela")
          s.vela = StringToInteger(v);
-      else if(k == "prob")
-         s.prob = StringToDouble(v);
+      else if(k == "marco")
+        {
+         s.marcoTxt = v;
+         s.marco = Marco(v);
+        }
       else if(k == "horizonte")
          s.horizonte = (int)StringToInteger(v);
-      else if(k == "acierto")
-         s.acierto = StringToDouble(v);
-      else if(k == "base")
-         s.base = StringToDouble(v);
+      else if(k == "senal")
+         s.senal = (int)StringToInteger(v);
+      else if(k == "idea")
+         s.idea = (int)StringToInteger(v);
+      else if(k == "sube")
+         s.sube = StringToDouble(v);
+      else if(k == "baja")
+         s.baja = StringToDouble(v);
+      else if(k == "nada")
+         s.nada = StringToDouble(v);
       else if(k == "ventaja")
          s.ventaja = (StringToInteger(v) == 1);
-      else if(k == "acierto_banda")
-         s.aciertoBanda = StringToDouble(v);
+      else if(k == "resultado")
+         s.resultado = StringToDouble(v);
+      else if(k == "vivo_n")
+         s.vivoN = (int)StringToInteger(v);
+      else if(k == "vivo_ganadoras")
+         s.vivoGanadoras = StringToDouble(v);
      }
    FileClose(f);
-   s.existe = (campos >= 7);
+   s.existe = (campos >= 14);
    return(s.existe);
   }
 //+------------------------------------------------------------------+
@@ -160,36 +197,34 @@ void Actualizar()
    Senal s;
    if(!g_creado || !Leer(s))
       return;
-   long ultima = (long)iTime(_Symbol, _Period, 1);
-   long previa = (long)iTime(_Symbol, _Period, 2);
-   if(ultima == 0)
-      return; // el grafico aun esta cargando
+   long ultima = (long)iTime(_Symbol, s.marco, 1);
+   long previa = (long)iTime(_Symbol, s.marco, 2);
+   if(ultima == 0 && s.existe)
+      return; // MT5 aun esta cargando esa temporalidad
    // 0 = sin datos, 1 = vigente, 2 = calculando la vela nueva, 3 = vencida
    int estado = 3;
    if(!s.existe)
       estado = 0;
    else if(s.vela == ultima)
       estado = 1;
-   else if(s.vela == previa && TimeCurrent() - iTime(_Symbol, _Period, 0) < 60)
+   else if(s.vela == previa && TimeCurrent() - iTime(_Symbol, s.marco, 0) < 60)
       estado = 2;
    string firma = IntegerToString(estado) + "|" + IntegerToString(s.vela) + "|" +
-                  DoubleToString(s.prob, 4) + "|" + DoubleToString(s.acierto, 4);
+                  DoubleToString(s.sube, 4) + "|" + IntegerToString(s.senal) + "|" + IntegerToString(s.vivoN);
    if(firma == g_firma)
       return;
    g_firma = firma;
    Dibujar(s, estado);
-   double conf = 100.0 * MathMax(s.prob, 1.0 - s.prob);
-   if(InpAlertas && estado == 1 && s.ventaja && conf >= InpConfianza && s.vela != g_avisada)
+   if(InpAlertas && estado == 1 && s.senal != 0 && s.vela != g_avisada)
      {
       g_avisada = s.vela;
-      Alert(_Symbol, " ", Marco(), ": ", (s.prob >= 0.5 ? "SUBE " : "BAJA "), Pct(conf),
-            " en ", s.horizonte, " velas");
+      Alert(_Symbol, " ", s.marcoTxt, ": ", (s.senal > 0 ? "SUBE" : "BAJA"), " en ", s.horizonte, " velas");
      }
   }
 //+------------------------------------------------------------------+
 string Pct(const double v)
   {
-   string t = DoubleToString(v, 1) + " %";
+   string t = DoubleToString(v, 0) + " %";
    StringReplace(t, ".", ",");
    return(t);
   }
@@ -256,27 +291,42 @@ void Dibujar(const Senal &s, const int estado)
 
    g_lienzo.Erase(0);
    Vidrio(fiable);
-   Texto(m, 14, _Symbol + "  " + Marco(), 17, tinta, TA_LEFT, FW_SEMIBOLD);
 
    if(estado == 0)
      {
+      Texto(m, 14, _Symbol, 17, tinta, TA_LEFT, FW_SEMIBOLD);
       Texto(m, 66, "Esperando a Python", 26, tinta);
-      Texto(m, 108, "Ejecuta iniciar.bat para este", 16, suave);
-      Texto(m, 130, "mercado y esta temporalidad.", 16, suave);
+      Texto(m, 108, "Abre iniciar.bat y espera a que", 16, suave);
+      Texto(m, 130, "termine de comparar y entrenar.", 16, suave);
       g_lienzo.Update();
       return;
      }
 
-   bool alza = (s.prob >= 0.5);
-   Texto(m, 42, (alza ? "Sube" : "Baja") + " en " + IntegerToString(s.horizonte) + " velas", 18, tinta);
-   Texto(m - 2, 58, Pct(100.0 * MathMax(s.prob, 1.0 - s.prob)), 58, fiable ? tinta : gris, TA_LEFT, FW_LIGHT);
+   Texto(m, 14, _Symbol + "  " + s.marcoTxt, 17, tinta, TA_LEFT, FW_SEMIBOLD);
+   Texto(m, 42, "Horizonte: " + IntegerToString(s.horizonte) + " velas de " + s.marcoTxt, 16, suave);
+   string titulo = "Sin se" + ShortToString(0x00F1) + "al";
+   uint colTitulo = gris;
+   if(estado == 1 && s.senal > 0)
+     {
+      titulo = "Sube";
+      colTitulo = sube;
+     }
+   if(estado == 1 && s.senal < 0)
+     {
+      titulo = "Baja";
+      colTitulo = baja;
+     }
+   Texto(m - 2, 62, titulo, 48, colTitulo, TA_LEFT, FW_LIGHT);
 
    int x2 = ANCHO - m;
-   int corte = m + (int)MathRound((x2 - m) * s.prob);
-   g_lienzo.FillRectangle(m, 126, corte - 1, 134, sube);
-   g_lienzo.FillRectangle(corte + 1, 126, x2, 134, baja);
-   Texto(m, 138, "Sube " + Pct(100.0 * s.prob), 15, suave);
-   Texto(x2, 138, "Baja " + Pct(100.0 * (1.0 - s.prob)), 15, suave, TA_RIGHT);
+   int c1 = m + (int)MathRound((x2 - m) * s.sube);
+   int c2 = x2 - (int)MathRound((x2 - m) * s.baja);
+   g_lienzo.FillRectangle(m, 126, c1 - 1, 134, sube);
+   g_lienzo.FillRectangle(c1 + 1, 126, c2 - 1, 134, 0xFFC3D1D5);
+   g_lienzo.FillRectangle(c2 + 1, 126, x2, 134, baja);
+   Texto(m, 138, "Sube " + Pct(100.0 * s.sube), 15, suave);
+   Texto(ANCHO / 2, 138, "Nada " + Pct(100.0 * s.nada), 15, suave, TA_CENTER);
+   Texto(x2, 138, "Baja " + Pct(100.0 * s.baja), 15, suave, TA_RIGHT);
 
    string l1, l2;
    if(estado == 3)
@@ -287,14 +337,22 @@ void Dibujar(const Senal &s, const int estado)
    else if(estado == 2)
      {
       l1 = "Calculando la vela nueva...";
-      l2 = "Estos datos son de la vela anterior";
+      l2 = "Los porcentajes son de la vela anterior";
      }
    else
      {
-      l1 = s.ventaja ? "Supera a la referencia" : "Sin ventaja demostrable, no confiar";
-      l2 = "Examen: " + Pct(100.0 * s.acierto) + " (base " + Pct(100.0 * s.base) + ")";
-      if(s.aciertoBanda >= 0)
-         l2 = "Acierto " + Pct(100.0 * s.acierto) + ", con esta confianza " + Pct(100.0 * s.aciertoBanda);
+      if(!s.ventaja)
+         l1 = "Sin ventaja demostrable";
+      else if(s.senal == 0)
+         l1 = "Nada claro en esta vela";
+      else
+         l1 = "El modelo supera la prueba final";
+      if(s.vivoN > 0)
+         l2 = "En vivo: " + IntegerToString(s.vivoN) + " cerradas, " + Pct(100.0 * s.vivoGanadoras) + " ganadoras";
+      else if(s.idea != 0 && s.senal == 0)
+         l2 = (s.idea > 0 ? "En observacion: sube (no operar)" : "En observacion: baja (no operar)");
+      else
+         l2 = "En vivo: sin registros cerrados";
      }
    Texto(m, 164, l1, 16, tinta, TA_LEFT, FW_SEMIBOLD);
    Texto(m, 185, l2, 14, suave);

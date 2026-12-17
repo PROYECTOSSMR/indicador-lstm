@@ -17,5 +17,5 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-.venv\Scripts\python.exe indicador_lstm.py --mt5 ORO NASDAQ --intervalo 15m
+.venv\Scripts\python.exe indicador_lstm.py --mt5 ORO NASDAQ
 pause

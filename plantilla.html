@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
 <title>Cristal de dirección</title>
-<meta name="claude:search" content="Panel futurista de un indicador de dirección del mercado con order flow, machine learning y red LSTM. Muestra la probabilidad de que el precio suba o baje, una tarjeta de vidrio 3D que refracta la línea de precio, el acierto medido en el examen y el flujo de órdenes. Tiene una tarjeta de vidrio clara en 3D, selector de mercado y de rango del gráfico.">
+<meta name="claude:search" content="Panel futurista de un indicador de dirección del mercado con order flow, machine learning y red LSTM. Muestra si hay señal de subida, de bajada o ninguna, una tarjeta de vidrio 3D que refracta la línea de precio, la prueba final tras el spread y el flujo de órdenes. Tiene una tarjeta de vidrio clara en 3D, selector de mercado y de rango del gráfico.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wght@300;400;500;600&display=swap">
 <style>
@@ -32,11 +32,10 @@ button:focus-visible,summary:focus-visible,svg:focus-visible{outline:2px solid v
 h1{font-size:19px;font-weight:500}
 .lect{width:min(42vw,500px)}.mandos{display:flex;flex-wrap:wrap;gap:10px}
 .dir{font-size:clamp(26px,3vw,34px);font-weight:500;line-height:1.1}
-.num{font-size:clamp(84px,11.5vw,148px);font-weight:300;line-height:.98;letter-spacing:-.045em;margin-left:-.04em;white-space:nowrap}
-.num span{font-size:.42em;letter-spacing:0;margin-left:.1em}
+.num{font-size:clamp(58px,8.200vw,108px);font-weight:300;line-height:1;letter-spacing:-.04em;margin-left:-.04em;white-space:nowrap}
 .duo{display:flex;gap:2px;height:14px;margin:22px 0 8px}
-.duo i{display:block;transform:skewX(-24deg)}.duo i:first-child{background:var(--up)}.duo i:last-child{background:var(--dn)}
-.duoL{display:flex;justify-content:space-between}
+.duo i{display:block;transform:skewX(-24deg)}.duo i:first-child{background:var(--up)}.duo i:nth-child(2){background:#a9bcc2}.duo i:last-child{background:var(--dn)}
+.duoL{display:flex;flex-wrap:wrap;gap:2px 22px;justify-content:space-between}
 #aviso{position:absolute;right:clamp(16px,4vw,48px);top:84px;background:#cf3f66;color:#fff;padding:8px 16px;border-radius:18px}
 @media(max-width:760px){#aviso{position:static}}
 .ver{display:flex;gap:14px;align-items:flex-start;max-width:500px}
@@ -48,7 +47,7 @@ h1{font-size:19px;font-weight:500}
  <div class="top"><div><h1 id="mer"></h1><small class="mut" id="cuando"></small></div><div class="mandos"><div class="seg" id="esc" role="group" aria-label="Mercado"></div></div></div>
  <p id="aviso" hidden></p>
  <div class="lect" aria-live="polite"><div class="cifra"><div class="dir" id="dir"></div><div class="num" id="num"></div></div>
-  <div class="duo" id="duo"><i></i><i></i></div><div class="duoL"><span id="pu"></span><span id="pd"></span></div></div>
+  <div class="duo" id="duo"><i></i><i></i><i></i></div><div class="duoL"><span id="pu"></span><span id="pn"></span><span id="pd"></span></div></div>
  <div class="ver" id="ver"></div>
 </div></header>
 
@@ -61,8 +60,8 @@ main{padding-block:clamp(28px,4vw,56px);display:grid;gap:clamp(18px,2.2vw,28px)}
 .lee b{font-weight:600}
 </style>
 <main class="wrap">
-<section class="vid"><div class="cab"><div><h2>Precio y señal, vela por vela</h2><p class="mut">Solo velas del examen, que los modelos no vieron al entrenar.</p></div><div class="seg" id="ran" role="group" aria-label="Rango de velas"></div></div>
-<svg id="gr" tabindex="0" role="img" aria-label="Precio de cierre y probabilidad de subida por vela. Usa las flechas para recorrerlo."></svg>
+<section class="vid"><div class="cab"><div><h2>Precio y señal, vela por vela</h2><p class="mut">Solo la prueba final: velas que no influyeron en el modelo ni en la elección.</p></div><div class="seg" id="ran" role="group" aria-label="Rango de velas"></div></div>
+<svg id="gr" tabindex="0" role="img" aria-label="Precio de cierre e inclinación del modelo por vela. Usa las flechas para recorrerlo."></svg>
 <div class="lee" id="lee" aria-live="polite"></div></section>
 
 <style>
@@ -80,9 +79,10 @@ main{padding-block:clamp(28px,4vw,56px);display:grid;gap:clamp(18px,2.2vw,28px)}
 @media(max-width:480px){.fil{grid-template-columns:92px minmax(0,1fr) 84px;gap:10px}}
 </style>
 <div class="dos">
-<section class="vid"><h2>Cuánto acierta de verdad</h2><p class="mut" id="exn"></p><div class="gran" id="ac"></div><div class="reg" id="reg"></div><div class="lis" id="mod"></div></section>
-<section class="vid"><h2>Confianza frente a acierto real</h2><p class="mut">Cuando dice estar más seguro, ¿acierta más? La marca vertical es el 50 %.</p><div class="lis" id="ban"></div></section>
+<section class="vid"><h2>Prueba final, tras el spread</h2><p class="mut" id="exn"></p><div class="gran" id="ac"></div><div class="reg" id="reg"></div><div class="lis" id="mod"></div></section>
+<section class="vid"><h2>Qué opción se eligió</h2><p class="mut">Resultado medio por señal en el tramo de selección. Solo la elegida pasó a la prueba final.</p><div class="lis" id="ban"></div></section>
 </div>
+<section class="vid"><h2>Registro en vivo</h2><p id="viv"></p></section>
 <section class="vid"><h2>Flujo de órdenes en la última vela</h2><p class="mut" id="fln"></p><div class="lis" id="flu"></div></section>
 
 <style>
@@ -90,7 +90,7 @@ details{border-top:1px solid var(--line)}summary{cursor:pointer;min-height:52px;
 table{width:100%;border-collapse:collapse;margin-bottom:16px}th,td{text-align:right;padding:8px 6px;border-bottom:1px solid var(--line);font-weight:400}th{color:var(--mut)}th:first-child,td:first-child{text-align:left}
 @media(max-width:600px){table{font-size:13px}}
 </style>
-<div><details><summary>Ver las últimas 20 velas del examen en tabla</summary><table><thead><tr><th>Vela</th><th>Cierre</th><th>Prob. sube</th><th>Resultado</th></tr></thead><tbody id="tab"></tbody></table></details>
+<div><details><summary>Ver las últimas 20 velas de la prueba final en tabla</summary><table><thead><tr><th>Vela</th><th>Cierre</th><th>Inclinación</th><th>Después</th></tr></thead><tbody id="tab"></tbody></table></details>
 <p class="mut" style="border-top:1px solid var(--line);padding-top:16px;max-width:none"><small>Uso educativo. No es asesoría financiera ni ejecuta operaciones. El cálculo no incluye comisiones, <i>swap</i> ni deslizamiento, y el rendimiento pasado no garantiza el futuro.</small></p></div>
 </main>
 
@@ -107,30 +107,31 @@ const UP='var(--up)',DN='var(--dn)';
 
 // ------------------------------------------------ textos y barras
 function pinta(){
- const p=D.p,sube=p>=.5;
+ const t=(x,d=1)=>(x<0?'−':'+')+es(Math.abs(x)*100,d)+' %',F=D.final;
  $('mer').textContent=D.mercado+(D.intervalo?', velas de '+D.intervalo:'');
  $('cuando').textContent=(D.simulado?'Datos simulados. ':'')+'Última vela: '+fe(D.t)+', cierre '+pr(D.cierre)+(D.vivo?'. Hora del servidor MT5':'. Horizonte: '+D.H+' velas');
- $('dir').textContent=(sube?'Sube':'Baja')+' en las próximas '+D.H+' velas';
- $('num').innerHTML=es(Math.max(p,1-p)*100)+'<span>%</span>';
- $('duo').children[0].style.width=p*100+'%';$('duo').children[1].style.width=(1-p)*100+'%';
- $('pu').textContent='▲ Sube '+pc(p);$('pd').textContent='▼ Baja '+pc(1-p);
- const costo=D.neto==null?' No descuenta costos.':' Resultado medio por señal, tras el spread: '+(D.neto<0?'−':'+')+es(Math.abs(D.neto),2)+' en precio.';
- const q=Math.max(p,1-p),bd=D.bandas.find(b=>q>=b[0]&&q<(b[1]==1?1.01:b[1])),ojo=bd?' Con una confianza como la de ahora ('+Math.round(bd[0]*100)+' a '+Math.round(bd[1]*100)+' %) acertó '+pc(bd[2])+'.':'';
+ $('dir').textContent=D.senal?'En las próximas '+D.H+' velas':D.ventaja?'Nada claro en esta vela':'El modelo no tiene ventaja';
+ $('num').textContent=D.senal>0?'Sube':D.senal<0?'Baja':'Sin señal';
+ [D.sube,D.nada,D.baja].forEach((q,i)=>$('duo').children[i].style.width=q*100+'%');
+ $('pu').textContent='▲ Sube '+pc(D.sube,0);$('pn').textContent='Nada claro '+pc(D.nada,0);$('pd').textContent='▼ Baja '+pc(D.baja,0);
+ const ic=k=>'<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2l10 7-4 14H7L3 9z"/><path d="'+k+'"/></svg>',idea=D.idea&&!D.senal?' En observación: '+(D.idea>0?'sube':'baja')+'.':'';
  $('ver').innerHTML=D.ventaja
- ?'<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2l10 7-4 14H7L3 9z"/><path d="M8.500 13l3.500 3.500 6-7"/></svg><div><b>Vidrio claro: el modelo supera a la referencia</b>Acertó '+pc(D.acierto)+' en el examen.'+costo+ojo+'</div>'
- :'<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2l10 7-4 14H7L3 9z"/><path d="M13 8v7M13 18v1.500"/></svg><div><b>Vidrio opaco: sin ventaja demostrable</b>Acertó '+pc(D.acierto)+' en el examen.'+costo+' No te fíes de esta señal.</div>';
+ ?ic('M8.500 13l3.500 3.500 6-7')+'<div><b>Vidrio claro: superó la prueba final</b>Ganó '+t(F.r)+' de un movimiento típico por señal. Confírmalo con el registro en vivo antes de arriesgar dinero.</div>'
+ :ic('M13 8v7M13 18v1.500')+'<div><b>Vidrio opaco: sin ventaja demostrable</b>No superó la prueba final, así que no da señales.'+idea+'</div>';
  if(D.vivo){const viejo=Date.now()/1000-D.gen>2*D.seg+60;$('aviso').hidden=!viejo;$('aviso').textContent='Señal vencida: mercado cerrado o Python detenido'}
- $('exn').textContent=D.n.toLocaleString('es-CO')+' velas de examen. La banda es el rango probable al 95 %.';
- $('ac').textContent=pc(D.acierto);
- const a=D.acierto-D.margen,b=D.acierto+D.margen,lo=Math.min(.4,a-.02,D.base-.02),hi=Math.max(.7,b+.02,D.base+.02),X=v=>(v-lo)/(hi-lo)*100,bx=X(D.base);
- $('reg').innerHTML=`<i class="r"></i><i class="ic" style="left:${X(a)}%;width:${X(b)-X(a)}%"></i><i class="pt" style="left:${X(D.acierto)}%"></i><i class="ba" style="left:${bx}%"></i><small class="mut" style="left:${bx}%;transform:translateX(-${bx}%)">Referencia ingenua ${pc(D.base)}</small>`;
+ $('exn').textContent=F.n.toLocaleString('es-CO')+' señales, una a la vez, del '+D.desde+' al '+D.hasta+'. La banda es el rango probable al 95 %.';
+ $('ac').textContent=t(F.r);
+ const a=F.r-F.margen,b=F.r+F.margen,mx=Math.max(Math.abs(a),Math.abs(b),.05)*1.15,X=v=>50+v/mx*50;
+ $('reg').innerHTML=`<i class="r"></i><i class="ic" style="left:${X(a)}%;width:${X(b)-X(a)}%"></i><i class="pt" style="left:${X(F.r)}%"></i><i class="ba" style="left:50%"></i><small class="mut" style="left:50%;transform:translateX(-50%)">0 = ni gana ni pierde</small>`;
  const fila=(n,pis,v)=>`<div class="fil"><span>${n}</span><div class="pis">${pis}</div><span>${v}</span></div>`;
- $('mod').innerHTML=[['Combinado',D.acierto],['Gradient boosting',D.ml],['Red LSTM',D.lstm]].map(([n,v])=>fila(n,`<i style="left:0;width:${v*100}%;background:${UP}"></i><u style="left:50%"></u>`,pc(v))).join('');
- $('ban').innerHTML=D.bandas.map(([l,h,v,n])=>fila(`${Math.round(l*100)} a ${Math.round(h*100)} %`,`<i style="left:0;width:${v*100}%;background:${v>=.5?UP:DN}"></i><u style="left:50%"></u>`,`${pc(v)}<br><small class="mut">${n.toLocaleString('es-CO')} velas</small>`)).join('')+(D.bandas.length<2?'<p class="mut" style="margin-top:14px">El modelo nunca pasó del 55 % de confianza: no encontró nada en qué apoyarse.</p>':'');
- $('fln').textContent=({real:'Hacia la derecha dominan los compradores agresivos; hacia la izquierda, los vendedores.',m1:'Delta estimado con velas de 1 minuto y volumen de ticks: tu bróker no publica compras y ventas reales.'})[D.delta]||'Delta aproximado con la forma de la vela: no hay volumen comprador real.';
+ $('mod').innerHTML=fila('Ganadoras',`<i style="left:0;width:${F.ganadoras*100}%;background:${F.ganadoras>=.5?UP:DN}"></i><u style="left:50%"></u>`,pc(F.ganadoras))+`<p class="mut" style="margin-top:14px">El resultado va en porcentaje de un movimiento típico a ${D.H} velas. En precio: ${F.neto<0?'−':'+'}${es(Math.abs(F.neto),2)} por señal.${D.con_spread?'':' Estos datos no traen spread.'}</p>`;
+ const top=Math.max(.05,...D.tabla.map(q=>Math.abs(q.r)));
+ $('ban').innerHTML=D.tabla.map(q=>{const w=Math.abs(q.r)/top*50,si=q.intervalo==D.intervalo&&q.H==D.H;return fila(`${si?'<b>':''}${q.intervalo}, ${q.H} velas${si?' ✓</b>':''}`,`<i style="left:${q.r<0?50-w:50}%;width:${w}%;background:${q.r<0?DN:UP}"></i><u style="left:50%"></u>`,`${t(q.r)}<br><small class="mut">${q.n} señales</small>`)}).join('');
+ const V=D.registro;$('viv').textContent=!D.vivo?'Aquí se anotarán las señales reales cuando lo uses con MetaTrader 5.':V&&V.n?`${V.n} ${V.n==1?'señal cerrada':'señales cerradas'}, ${pc(V.ganadoras,0)} ganadoras tras el spread, ${V.neto<0?'−':'+'}${es(Math.abs(V.neto),2)} en precio de media.${V.n<40?' Aún son pocas para sacar conclusiones.':''}`:'Todavía no hay señales cerradas. Se anotan solas mientras Python esté en marcha, también las que están en observación.';
+ $('fln').textContent=D.delta=='real'?'Hacia la derecha dominan los compradores agresivos; hacia la izquierda, los vendedores.':D.delta=='vela'?'Delta aproximado con la forma de la vela: no hay volumen comprador real.':'Delta estimado con velas de '+D.delta+' y volumen de ticks: tu bróker no publica compras y ventas reales.';
  $('flu').innerHTML=[['Delta de la vela',D.flujo.delta],['CVD 5 velas',D.flujo.cvd_5],['CVD 20 velas',D.flujo.cvd_20],['Absorción',D.flujo.absorcion]].map(([n,v])=>{const w=Math.min(Math.abs(v),1)*50;return fila(n,`<i style="left:${v<0?50-w:50}%;width:${w}%;background:${v<0?DN:UP}"></i><u style="left:50%"></u>`,(v>0?'+':v<0?'−':'')+es(Math.abs(v),2))}).join('')+'<p class="mut" style="margin-top:14px">Absorción: diferencia entre el empuje de las órdenes y lo que el precio realmente se movió.</p>';
  const s=D.serie,k=s.t.length;
- $('tab').innerHTML=Array.from({length:Math.min(20,k)},(_,j)=>k-1-j).map(i=>`<tr><td>${fe(s.t[i])}</td><td>${pr(s.c[i])}</td><td>${pc(s.p[i])}</td><td>${s.s[i]?'▲ Subió':'▼ Bajó'}, ${(s.p[i]>.5)==!!s.s[i]?'acertó':'falló'}</td></tr>`).join('');
+ $('tab').innerHTML=Array.from({length:Math.min(20,k)},(_,j)=>k-1-j).map(i=>`<tr><td>${fe(s.t[i])}</td><td>${pr(s.c[i])}</td><td>${t(s.i[i])}</td><td>${s.m[i]>0?'▲ +':'▼ −'}${pr(Math.abs(s.m[i]))}</td></tr>`).join('');
  sel=null;graf();textura();
 }
 
@@ -138,24 +139,24 @@ function pinta(){
 let G=null;
 function graf(){
  const v=$('gr'),W=v.clientWidth,H=430;if(!W)return;
- const s=D.serie,n=Math.min(N,s.t.length),o=s.t.length-n,c=s.c.slice(o),p=s.p.slice(o),R=W<520?56:70,pw=W-R,h1=262,y2=302,h2=90,m=y2+h2/2;
+ const s=D.serie,n=Math.min(N,s.t.length),o=s.t.length-n,c=s.c.slice(o),p=s.i.slice(o),R=W<520?56:70,pw=W-R,h1=262,y2=302,h2=90,m=y2+h2/2;
  let lo=Math.min(...c),hi=Math.max(...c);const z=(hi-lo||1)*.07;lo-=z;hi+=z;
- const x=i=>(i+.5)*pw/n,y=q=>8+(hi-q)/(hi-lo)*(h1-8),mx=Math.max(.1,...p.map(q=>Math.abs(q-.5)));
+ const x=i=>(i+.5)*pw/n,y=q=>8+(hi-q)/(hi-lo)*(h1-8),um=D.umbral_prueba,mx=Math.max(um*1.15,.02,...p.map(q=>Math.abs(q)));
  const d=c.map((q,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(q).toFixed(1)).join('');
- const bw=Math.max(pw/n-(pw/n>4?2:0),.8),camino=f=>p.map((q,i)=>f(q)?`M${(x(i)-bw/2).toFixed(1)} ${m}h${bw.toFixed(2)}V${(m-(q-.5)/mx*h2/2).toFixed(1)}h${(-bw).toFixed(2)}z`:'').join('');
+ const bw=Math.max(pw/n-(pw/n>4?2:0),.8),camino=f=>p.map((q,i)=>f(q)?`M${(x(i)-bw/2).toFixed(1)} ${m}h${bw.toFixed(2)}V${(m-q/mx*h2/2).toFixed(1)}h${(-bw).toFixed(2)}z`:'').join('');
  const g=[0,1,2,3].map(k=>lo+(hi-lo)*(k+.5)/4),dec=Math.max(0,Math.min(6,2-Math.floor(Math.log10(hi-lo))));
  v.innerHTML=`<defs><linearGradient id="ar" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--up)" stop-opacity=".3"/><stop offset="1" stop-color="var(--up)" stop-opacity="0"/></linearGradient></defs>`
  +g.map(q=>`<path d="M0 ${y(q)}H${pw}" stroke="var(--line)"/><text x="${pw+8}" y="${y(q)+4}">${es(q,dec)}</text>`).join('')
  +`<path d="${d}L${x(n-1)} ${h1}L${x(0)} ${h1}z" fill="url(#ar)"/><path d="${d}" fill="none" stroke="var(--ice)" stroke-width="2" stroke-linejoin="round"/>`
- +`<text x="0" y="${y2-12}">Probabilidad de subida</text><path d="${camino(q=>q>=.5)}" fill="${UP}"/><path d="${camino(q=>q<.5)}" fill="${DN}"/><path d="M0 ${m}H${pw}" stroke="var(--l2)"/>`
- +`<text x="${pw+8}" y="${y2+9}">${es((.5+mx)*100,0)} %</text><text x="${pw+8}" y="${m+4}">50 %</text><text x="${pw+8}" y="${y2+h2}">${es((.5-mx)*100,0)} %</text>`
+ +`<text x="0" y="${y2-12}">Inclinación del modelo. Solo hay señal fuera de las líneas punteadas</text><path d="${camino(q=>q>=0)}" fill="${UP}"/><path d="${camino(q=>q<0)}" fill="${DN}"/><path d="M0 ${m}H${pw}" stroke="var(--l2)"/>`
+ +[1,-1].map(k=>`<path d="M0 ${m-k*um/mx*h2/2}H${pw}" stroke="var(--l2)" stroke-dasharray="3 4"/>`).join('')+`<text x="${pw+8}" y="${y2+9}">Sube</text><text x="${pw+8}" y="${y2+h2}">Baja</text>`
  +`<text x="0" y="422">${fe(s.t[o])}</text><text x="${pw}" y="422" text-anchor="end">${fe(s.t[o+n-1])}</text><g id="cur"></g>`;
  G={o,n,pw,x,y,c,p,h1,y2,h2};lee(sel);
 }
 function lee(i){
  if(!G)return;sel=i;const k=i==null?G.n-1:Math.max(0,Math.min(G.n-1,i)),j=G.o+k,s=D.serie;if(i!=null)sel=k;
  $('cur').innerHTML=i==null?'':`<path d="M${G.x(k)} 0V${G.y2+G.h2}" stroke="var(--l2)"/><circle cx="${G.x(k)}" cy="${G.y(G.c[k])}" r="5" fill="var(--ink)" stroke="var(--p2)" stroke-width="2"/>`;
- $('lee').innerHTML=`<span class="mut">${fe(s.t[j])}</span><span>Cierre <b>${pr(s.c[j])}</b></span><span>Prob. sube <b>${pc(s.p[j])}</b></span><span>${D.H} velas después <b>${s.s[j]?'▲ subió':'▼ bajó'}</b>, ${(s.p[j]>.5)==!!s.s[j]?'acertó':'falló'}</span>`;
+ $('lee').innerHTML=`<span class="mut">${fe(s.t[j])}</span><span>Cierre <b>${pr(s.c[j])}</b></span><span>${Math.abs(s.i[j])<D.umbral_prueba?'Sin señal':s.i[j]>0?'Señal: <b>sube</b>':'Señal: <b>baja</b>'}</span><span>${D.H} velas después <b>${s.m[j]>0?'▲ +':'▼ −'}${pr(Math.abs(s.m[j]))}</b></span>`;
 }
 $('gr').addEventListener('pointermove',e=>{if(G)lee(Math.floor((e.clientX-$('gr').getBoundingClientRect().left)/G.pw*G.n))});
 $('gr').addEventListener('pointerleave',()=>lee(null));
@@ -164,6 +165,7 @@ $('gr').addEventListener('keydown',e=>{const d={ArrowLeft:-1,ArrowRight:1}[e.key
 // ------------------------------------------------ cristal (trazado de rayos en WebGL)
 const cv=$('gl'),gl=cv.getContext('webgl',{antialias:false,alpha:true,premultipliedAlpha:true});
 let U=null,giro=.5,incl=0,vp=.5,vc=1,visto=true,ult=0;
+const PX=()=>.5+Math.max(-.5,Math.min(.5,D.sube-D.baja));
 const quieto=matchMedia('(prefers-reduced-motion:reduce)');
 const lin=document.createElement('canvas');lin.width=1024;lin.height=512;
 const pl=[];
@@ -243,9 +245,9 @@ function dib(){
 }
 function paso(t){
  requestAnimationFrame(paso);if(!visto||document.hidden||t-ult<30)return;
- const dt=Math.min(.1,(t-ult)/1000),mv=Math.abs(vp-D.p)+Math.abs(vc-(D.ventaja?1:0));ult=t;
- if(quieto.matches){if(mv<.001)return;vp=D.p;vc=D.ventaja?1:0;return dib()}
- vp+=(D.p-vp)*Math.min(1,dt*3);vc+=((D.ventaja?1:0)-vc)*Math.min(1,dt*3);if(!tira)giro+=dt*.22;dib();
+ const dt=Math.min(.1,(t-ult)/1000),mv=Math.abs(vp-PX())+Math.abs(vc-(D.ventaja?1:0));ult=t;
+ if(quieto.matches){if(mv<.001)return;vp=PX();vc=D.ventaja?1:0;return dib()}
+ vp+=(PX()-vp)*Math.min(1,dt*3);vc+=((D.ventaja?1:0)-vc)*Math.min(1,dt*3);if(!tira)giro+=dt*.22;dib();
 }
 let tira=null;
 cv.style.cursor='grab';cv.style.touchAction='pan-y';
@@ -261,5 +263,5 @@ if(E.length>1)grupo('esc',E.map((e,i)=>[i,e.nombre]),E.indexOf(D),i=>{D=E[i];try
 let g0=null;try{g0=+sessionStorage.getItem('velas')}catch{}if([100,300,1000].includes(g0))N=g0;
 grupo('ran',[[100,'100'],[300,'300'],[1000,'1.000 velas']],N,n=>{N=n;sel=null;try{sessionStorage.setItem('velas',n)}catch{}graf()});
 if(D.vivo)setInterval(()=>{if(!document.hidden&&!tira&&sel==null)location.reload()},30000);
-vp=D.p;vc=D.ventaja?1:0;pinta();requestAnimationFrame(paso);
+vp=PX();vc=D.ventaja?1:0;pinta();requestAnimationFrame(paso);
 }</script></body></html>
